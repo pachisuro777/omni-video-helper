@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './App.css';
+import { VideoHelpModal } from './components/VideoHelpModal';
 import {
   VIDEO_ASPECT_RATIOS,
   VIDEO_CATEGORY_LABELS,
@@ -7,6 +8,7 @@ import {
   VIDEO_OPTIONS,
   VIDEO_SAMPLE_TEMPLATES,
 } from './data/videoOptions';
+import { VideoPresetManager } from './features/presets/VideoPresetManager';
 import type {
   ImageToVideoState,
   ImageToVideoSubMode,
@@ -17,12 +19,26 @@ import type {
   VideoVisualCategory,
 } from './types/video';
 import {
+  loadVideoCopyHistory,
+  pushVideoCopyHistory,
+  saveVideoCopyHistory,
+  type VideoCopyHistoryItem,
+} from './utils/videoHistoryStorage';
+import {
   buildImageToVideoPrompt,
   buildVideoEditPrompt,
   buildVideoPrompt,
 } from './utils/videoPromptBuilder';
+import {
+  loadI2VPresets,
+  loadVideoPresets,
+  saveI2VPresets,
+  saveVideoPresets,
+  type SavedI2VPreset,
+  type SavedVideoPreset,
+} from './utils/videoStorage';
 
-type Mode = 'create' | 'image2video' | 'edit';
+type Mode = 'create' | 'image2video' | 'edit' | 'presets';
 
 const VISUAL_CATEGORIES: readonly VideoVisualCategory[] = [
   'style',
@@ -86,6 +102,16 @@ function App() {
   const [editState, setEditState] = useState<VideoEditState>(
     INITIAL_VIDEO_EDIT_STATE
   );
+  const [videoPresets, setVideoPresets] = useState<SavedVideoPreset[]>(() =>
+    loadVideoPresets()
+  );
+  const [i2vPresets, setI2vPresets] = useState<SavedI2VPreset[]>(() =>
+    loadI2VPresets()
+  );
+  const [copyHistory, setCopyHistory] = useState<VideoCopyHistoryItem[]>(() =>
+    loadVideoCopyHistory()
+  );
+  const [isHelpOpen, setIsHelpOpen] = useState(false);
   const [manualPrompt, setManualPrompt] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -98,6 +124,18 @@ function App() {
       }
     };
   }, []);
+
+  useEffect(() => {
+    saveVideoPresets(videoPresets);
+  }, [videoPresets]);
+
+  useEffect(() => {
+    saveI2VPresets(i2vPresets);
+  }, [i2vPresets]);
+
+  useEffect(() => {
+    saveVideoCopyHistory(copyHistory);
+  }, [copyHistory]);
 
   const result = useMemo(() => {
     if (mode === 'image2video') {
@@ -151,6 +189,52 @@ function App() {
     }
   };
 
+  // 新規動画プリセット操作
+  const handleSaveVideoPreset = (preset: SavedVideoPreset) => {
+    setVideoPresets((prev) => [preset, ...prev]);
+  };
+
+  const handleLoadVideoPreset = (state: VideoBuilderState) => {
+    setVideoState({ ...INITIAL_VIDEO_STATE, ...state });
+    setManualPrompt(null);
+    setMode('create');
+  };
+
+  const handleDeleteVideoPreset = (id: string) => {
+    setVideoPresets((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleImportVideoPresets = (imported: SavedVideoPreset[]) => {
+    setVideoPresets((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const uniqueNew = imported.filter((p) => !existingIds.has(p.id));
+      return [...uniqueNew, ...prev];
+    });
+  };
+
+  // 画像から動画プリセット操作
+  const handleSaveI2VPreset = (preset: SavedI2VPreset) => {
+    setI2vPresets((prev) => [preset, ...prev]);
+  };
+
+  const handleLoadI2VPreset = (state: ImageToVideoState) => {
+    setI2vState({ ...INITIAL_IMAGE_TO_VIDEO_STATE, ...state });
+    setManualPrompt(null);
+    setMode('image2video');
+  };
+
+  const handleDeleteI2VPreset = (id: string) => {
+    setI2vPresets((prev) => prev.filter((p) => p.id !== id));
+  };
+
+  const handleImportI2VPresets = (imported: SavedI2VPreset[]) => {
+    setI2vPresets((prev) => {
+      const existingIds = new Set(prev.map((p) => p.id));
+      const uniqueNew = imported.filter((p) => !existingIds.has(p.id));
+      return [...uniqueNew, ...prev];
+    });
+  };
+
   const handleCopy = async () => {
     if (!canCopy) return;
 
@@ -169,6 +253,21 @@ function App() {
       setCopied(true);
     }
 
+    const modeLabel =
+      mode === 'edit'
+        ? editState.subMode === 'extend'
+          ? '動画延長'
+          : '部分修正'
+        : {
+            create: '新規動画',
+            image2video: '画像から動画',
+            presets: 'プリセット',
+          }[mode];
+
+    setCopyHistory((prev) =>
+      pushVideoCopyHistory(prev, modeLabel, displayPrompt)
+    );
+
     if (copyTimerRef.current !== null) {
       window.clearTimeout(copyTimerRef.current);
     }
@@ -179,6 +278,8 @@ function App() {
   };
 
   const handleReset = () => {
+    if (mode === 'presets') return;
+
     if (mode === 'image2video') {
       setI2vState(INITIAL_IMAGE_TO_VIDEO_STATE);
     } else if (mode === 'edit') {
@@ -192,6 +293,7 @@ function App() {
 
   const currentAspectRatio =
     mode === 'image2video' ? i2vState.aspectRatio : videoState.aspectRatio;
+  const totalPresetCount = videoPresets.length + i2vPresets.length;
 
   return (
     <div className="app-container">
@@ -207,6 +309,13 @@ function App() {
             >
               画像ツール（Nano Banana）↗
             </a>
+            <button
+              type="button"
+              className="help-button"
+              onClick={() => setIsHelpOpen(true)}
+            >
+              ？ 使い方・コツ
+            </button>
           </div>
         </div>
         <p className="subtitle">
@@ -235,6 +344,13 @@ function App() {
           onClick={() => handleModeChange('edit')}
         >
           延長・修正
+        </button>
+        <button
+          type="button"
+          className={`tab-button ${mode === 'presets' ? 'active' : ''}`}
+          onClick={() => handleModeChange('presets')}
+        >
+          マイプリセット ({totalPresetCount})
         </button>
       </nav>
 
@@ -746,7 +862,7 @@ function App() {
                 </label>
               </div>
             </>
-          ) : (
+          ) : mode === 'edit' ? (
             /* タブ3：延長・修正 */
             <>
               <div className="card-section">
@@ -900,10 +1016,26 @@ function App() {
                 </div>
               )}
             </>
+          ) : (
+            /* タブ4：マイプリセット管理 */
+            <VideoPresetManager
+              videoPresets={videoPresets}
+              i2vPresets={i2vPresets}
+              currentVideoState={videoState}
+              currentI2VState={i2vState}
+              onSaveVideoPreset={handleSaveVideoPreset}
+              onLoadVideoPreset={handleLoadVideoPreset}
+              onDeleteVideoPreset={handleDeleteVideoPreset}
+              onImportVideoPresets={handleImportVideoPresets}
+              onSaveI2VPreset={handleSaveI2VPreset}
+              onLoadI2VPreset={handleLoadI2VPreset}
+              onDeleteI2VPreset={handleDeleteI2VPreset}
+              onImportI2VPresets={handleImportI2VPresets}
+            />
           )}
         </section>
 
-        {/* 右カラム：プロンプト出力 */}
+        {/* 右カラム：プロンプト出力＆コピー履歴 */}
         <aside className="output-column">
           <div className="output-card">
             <div className="output-header">
@@ -923,13 +1055,15 @@ function App() {
                     フォームに戻す
                   </button>
                 )}
-                <button
-                  type="button"
-                  className="reset-button"
-                  onClick={handleReset}
-                >
-                  リセット
-                </button>
+                {mode !== 'presets' && (
+                  <button
+                    type="button"
+                    className="reset-button"
+                    onClick={handleReset}
+                  >
+                    リセット
+                  </button>
+                )}
               </div>
             </div>
 
@@ -979,8 +1113,58 @@ function App() {
               ※ Gemini Omni で生成された動画には、AI生成を示す電子透かし（SynthID）が含まれます。
             </p>
           </div>
+
+          {copyHistory.length > 0 && (
+            <details className="accordion-section history-section">
+              <summary className="accordion-summary">
+                コピー履歴（直近 {copyHistory.length}件）
+              </summary>
+              <div className="accordion-body">
+                <div className="history-toolbar">
+                  <span className="history-note">クリックでプレビューへ復元</span>
+                  <button
+                    type="button"
+                    className="reset-button"
+                    onClick={() => setCopyHistory([])}
+                  >
+                    履歴を全消去
+                  </button>
+                </div>
+                <ul className="history-list">
+                  {copyHistory.map((item) => (
+                    <li key={item.id} className="history-item">
+                      <button
+                        type="button"
+                        className="history-item-button"
+                        onClick={() => {
+                          setManualPrompt(item.prompt);
+                          setCopied(false);
+                        }}
+                      >
+                        <span className="history-meta">
+                          <span className="sample-chip-badge">
+                            {item.modeLabel}
+                          </span>
+                          <span>{item.copiedAt}</span>
+                        </span>
+                        <span className="history-preview">
+                          {item.prompt.slice(0, 64)}
+                          {item.prompt.length > 64 ? '…' : ''}
+                        </span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </details>
+          )}
         </aside>
       </main>
+
+      <VideoHelpModal
+        isOpen={isHelpOpen}
+        onClose={() => setIsHelpOpen(false)}
+      />
     </div>
   );
 }

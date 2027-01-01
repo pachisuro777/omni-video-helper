@@ -309,6 +309,14 @@ function App() {
             >
               画像ツール（Nano Banana）↗
             </a>
+            <a
+              className="suite-link-button"
+              href="https://pachisuro777.github.io/lyria-music-helper/"
+              target="_blank"
+              rel="noreferrer"
+             >
+               音楽 ↗
+             </a>
             <button
               type="button"
               className="help-button"

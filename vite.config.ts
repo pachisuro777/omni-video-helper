@@ -10,7 +10,6 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['pwa-192x192.png', 'pwa-512x512.png'],
       manifest: {
-        id: '/omni-video-helper/',
         name: 'Gemini Omni 動画プロンプト補助ツール',
         short_name: 'Omni動画補助',
         description:
@@ -18,9 +17,8 @@ export default defineConfig({
         theme_color: '#2563eb',
         background_color: '#f6f7fb',
         display: 'standalone',
-        start_url: '/omni-video-helper/',
         scope: '/omni-video-helper/',
-        lang: 'ja',
+        start_url: '/omni-video-helper/',
         icons: [
           {
             src: 'pwa-192x192.png',
@@ -41,9 +39,6 @@ export default defineConfig({
             purpose: 'maskable',
           },
         ],
-      },
-      workbox: {
-        globPatterns: ['**/*.{js,css,html,ico,png,svg,webmanifest}'],
       },
     }),
   ],

@@ -855,7 +855,7 @@ summary:focus-visible {
 
 @media (max-width: 600px) {
   .app-container {
-    padding: 14px 12px 36px;
+    padding: calc(14px + env(safe-area-inset-top)) 12px 36px;
   }
 
   .app-header-top {
